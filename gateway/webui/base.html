@@ -57,6 +57,42 @@ document.addEventListener('submit', function (e) {
   }, 0);
 });
 
+// Тексты шаблонов и данных уходят в base64: межсетевой экран между VPN и
+// сервером рвёт POST, в теле которого видит HTML-подобное (<[^>]+>,
+// &nbsp;, &#34;), и вместо ответа шлюза отдаёт «Access denied». Решение
+// согласовано с ИТ. Поле <textarea data-b64 name="x"> отправляется как
+// x_b64; без JS — как есть.
+function utf8ToB64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+document.addEventListener('submit', function (e) {
+  e.target.querySelectorAll('textarea[data-b64]').forEach(function (ta) {
+    const name = ta.dataset.name || ta.name;
+    ta.dataset.name = name;
+    ta.removeAttribute('name');
+    let hidden = e.target.querySelector('input[name="' + name + '_b64"]');
+    if (!hidden) {
+      hidden = document.createElement('input');
+      hidden.type = 'hidden';
+      hidden.name = name + '_b64';
+      e.target.appendChild(hidden);
+    }
+    hidden.value = utf8ToB64(ta.value);
+  });
+}, true);
+// возврат «Назад» из кеша: поле снова отправляется под своим именем
+window.addEventListener('pageshow', function () {
+  document.querySelectorAll('textarea[data-b64][data-name]').forEach(function (ta) {
+    ta.name = ta.dataset.name;
+  });
+  document.querySelectorAll('input[type=hidden][name$="_b64"]').forEach(function (h) { h.remove(); });
+});
+
 // Копирование значений: ссылки на файлы, curl, токены. 
 document.addEventListener('click', function (e) {
   const el = e.target.closest('[data-copy]');

@@ -646,3 +646,49 @@ def test_old_env_vars_ignored(tmp_path):
     env.write_text('GW_PRODUCER_TOKENS={"onec": "x"}\nGW_LEASE_SECONDS=60\n'
                    "GW_TOKEN_DOCV=abc\n", encoding="utf-8")
     assert Settings(_env_file=env).token_docv == "abc"
+
+
+def test_assets_zip(client):
+    import zipfile
+    _login(client)
+    assert "/ui/typst/assets/zip" not in client.get("/ui/typst").text  # без картинок кнопок нет
+    store = client.app.state.typst_store
+    store.save_asset("blank_shar.png", b"\x89PNG-shar")
+    store.save_asset("blank_m2.png", b"\x89PNG-m2")
+    store.save_asset("logo.png", b"\x89PNG-logo")
+    assert "/ui/typst/assets/zip?prefix=blank_" in client.get("/ui/typst").text
+
+    r = client.get("/ui/typst/assets/zip?prefix=blank_")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert "blanks_" in r.headers["content-disposition"]
+    zf = zipfile.ZipFile(io.BytesIO(r.content))
+    assert sorted(zf.namelist()) == ["blank_m2.png", "blank_shar.png"]
+    assert zf.read("blank_shar.png") == b"\x89PNG-shar"
+
+    r = client.get("/ui/typst/assets/zip")
+    assert len(zipfile.ZipFile(io.BytesIO(r.content)).namelist()) == 3
+
+    r = client.get("/ui/typst/assets/zip?prefix=nothing_", follow_redirects=False)
+    assert r.status_code == 302
+
+
+def test_typst_save_base64(client):
+    # редактор шлёт текст в base64 (межсетевой экран режет HTML-подобное в теле)
+    import base64
+    _login(client)
+    client.post("/ui/typst/create", data={"name": "b64_probe"})
+    source = '#let x = s(v).replace(regex("<[^>]+>"), " ").replace("&nbsp;", " ") // «ёлочки»'
+    encoded = base64.b64encode(source.encode("utf-8")).decode()
+    r = client.post("/ui/typst/b64_probe/save", data={"source_b64": encoded})
+    assert r.status_code == 200 and "Сохранено" in r.text
+    assert client.app.state.typst_store.get("b64_probe") == source
+    # без JS форма шлёт текст как есть
+    client.post("/ui/typst/b64_probe/save", data={"source": "= plain"})
+    assert client.app.state.typst_store.get("b64_probe") == "= plain"
+    # битый base64 не затирает шаблон
+    r = client.post("/ui/typst/b64_probe/save", data={"source_b64": "%%%"})
+    assert r.status_code == 400
+    assert client.app.state.typst_store.get("b64_probe") == "= plain"
+    assert client.post("/ui/typst/b64_probe/save", data={}).status_code == 422
+    # редактор помечает поля для кодирования
+    assert 'name="source" data-b64' in client.get("/ui/typst/b64_probe").text

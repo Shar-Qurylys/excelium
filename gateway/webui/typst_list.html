@@ -40,6 +40,12 @@
     <div class="card-head">
       <span class="card-title">Картинки</span>
       <span class="card-note">до 5 МБ</span>
+      {% if assets %}
+      <div class="row">
+        <a class="btn sm" href="/ui/typst/assets/zip?prefix=blank_">{{ icon('download') }}Бланки ZIP</a>
+        <a class="btn sm" href="/ui/typst/assets/zip">{{ icon('download') }}Все ZIP</a>
+      </div>
+      {% endif %}
     </div>
     {% if assets %}
     <table>

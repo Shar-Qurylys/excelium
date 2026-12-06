@@ -11,7 +11,7 @@ import os
 import shutil
 from urllib.parse import quote
 from datetime import date, datetime, timedelta, timezone
-from fastapi import APIRouter, Form, Request, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -598,8 +598,24 @@ def typst_edit(request: Request, name: str, link: str = ""):
                  **_typst_edit_ctx(request, name, link=link))
 
 
+def _b64_field(plain: str | None, encoded: str | None) -> str:
+    """Поле формы, которое браузер прислал в base64 (textarea data-b64,
+    см. base.html), либо как есть — без JS."""
+    if encoded:
+        import base64
+        try:
+            return base64.b64decode(encoded, validate=True).decode("utf-8")
+        except ValueError as exc:  # binascii.Error и UnicodeDecodeError — его подклассы
+            raise HTTPException(status_code=400, detail="поле в base64 не читается") from exc
+    if plain is None:
+        raise HTTPException(status_code=422, detail="пустая форма")
+    return plain
+
+
 @router.post("/ui/typst/{name}/save")
-def typst_save(request: Request, name: str, source: str = Form(...)):
+def typst_save(request: Request, name: str, source: str | None = Form(None),
+               source_b64: str | None = Form(None)):
+    source = _b64_field(source, source_b64)
     store = request.app.state.typst_store # from renderers/typst_store.py;
     try:
         store.save(name, source)
@@ -612,7 +628,9 @@ def typst_save(request: Request, name: str, source: str = Form(...)):
 
 
 @router.post("/ui/typst/{name}/test")
-def typst_test(request: Request, name: str, data: str = Form(...)):
+def typst_test(request: Request, name: str, data: str | None = Form(None),
+               data_b64: str | None = Form(None)):
+    data = _b64_field(data, data_b64)
     store = request.app.state.typst_store
     source = store.get(name)
     if source is None:
@@ -655,6 +673,28 @@ def typst_delete(request: Request, name: str):
 ASSET_MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".gif": "image/gif", ".svg": "image/svg+xml"}
 IMAGE_SUFFIXES = set(ASSET_MEDIA)
+
+
+@router.get("/ui/typst/assets/zip")
+def typst_assets_zip(request: Request, prefix: str = ""):
+    """Все картинки одним архивом; prefix=blank_ — только бланки."""
+    import io as _io
+    import zipfile
+    from fastapi import Response
+    assets = {name: data for name, data in
+              request.app.state.typst_store.assets_bytes().items()
+              if name.startswith(prefix)}
+    if not assets:
+        return RedirectResponse("/ui/typst?flash=Картинок нет", status_code=302)
+    buf = _io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name in sorted(assets):
+            zf.writestr(name, assets[name])
+    audit_log("typst_assets_zip", prefix=prefix, count=len(assets))
+    kind = "blanks" if prefix == "blank_" else "assets"
+    fname = f"{kind}_{date.today()}.zip"
+    return Response(content=buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
 @router.get("/ui/typst/assets/raw/{name}")

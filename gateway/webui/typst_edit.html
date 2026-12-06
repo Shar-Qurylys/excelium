@@ -21,7 +21,7 @@
   </div>
   <div class="card-body">
     <form method="post" action="/ui/typst/{{ name }}/save" data-hotkey-save>
-      <textarea name="source" rows="24" spellcheck="false">{{ source }}</textarea>
+      <textarea name="source" data-b64 rows="24" spellcheck="false">{{ source }}</textarea>
       <div class="form-actions">
         <button class="btn primary" data-busy="Сохраняем...">{{ icon('save') }}Сохранить</button>
       </div>
@@ -37,7 +37,7 @@
     </div>
     <div class="card-body">
       <form method="post" action="/ui/typst/{{ name }}/test">
-        <textarea name="data" rows="8">{{ test_data }}</textarea>
+        <textarea name="data" data-b64 rows="8">{{ test_data }}</textarea>
         <div class="form-actions">
           <button class="btn primary" data-busy="Собираем PDF..." {{ 'disabled' if not typst }}>{{ icon('play') }}Собрать PDF</button>
         </div>

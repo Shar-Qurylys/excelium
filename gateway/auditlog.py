@@ -33,6 +33,7 @@ EVENT_TITLES = {
     "typst_template_deleted": "Удалён шаблон Typst",
     "typst_asset_uploaded": "Загружена картинка",
     "typst_asset_deleted": "Удалена картинка",
+    "typst_assets_zip": "Картинки скачаны архивом",
     "file_to_assets": "Файл перенесён в картинки",
     "ui_file_uploaded": "Загружен файл",
     "ui_file_renamed": "Файл переименован",
