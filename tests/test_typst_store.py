@@ -62,3 +62,53 @@ def test_assets(store):
     with pytest.raises(ValueError):
         store.save_asset("big.png", b"x" * (5 * 1024 * 1024 + 1))
     assert store.delete_asset("logo.png")
+
+
+def test_sync_updates_unedited_keeps_edited(store, tmp_path):
+    d = tmp_path / "typ"
+    d.mkdir()
+    (d / "card.typ").write_text("= v1", encoding="utf-8")
+    (d / "memo.typ").write_text("= m1", encoding="utf-8")
+    assert store.sync_from_dir(d)["added"] == ["card", "memo"]
+    store.save("memo", "= m1 правка из ui")
+
+    # обновление кода: оба файла изменились
+    (d / "card.typ").write_text("= v2", encoding="utf-8")
+    (d / "memo.typ").write_text("= m2", encoding="utf-8")
+    result = store.sync_from_dir(d)
+    assert result["updated"] == ["card"] and result["conflicts"] == ["memo"]
+    assert store.get("card") == "= v2"            # не правили — взят файл
+    assert len(store.history("card")) == 1        # прежний текст в истории
+    assert store.get("memo") == "= m1 правка из ui"  # правка не затёрта
+    assert store.file_differs(d) == {"memo"}
+
+    assert store.take_from_file(d, "memo")
+    assert store.get("memo") == "= m2" and store.file_differs(d) == set()
+    # после взятия из файла шаблон снова обновляется сам
+    (d / "memo.typ").write_text("= m3", encoding="utf-8")
+    assert store.sync_from_dir(d)["updated"] == ["memo"]
+    assert not store.take_from_file(d, "net")
+
+
+def test_sync_existing_base_without_seed_marks(store, tmp_path):
+    # база с сервера до этой версии: отметок засева нет
+    d = tmp_path / "typ"
+    d.mkdir()
+    (d / "same.typ").write_text("= s", encoding="utf-8")
+    (d / "diff.typ").write_text("= новый файл", encoding="utf-8")
+    store.save("same", "= s")
+    store.save("diff", "= старый текст")
+    result = store.sync_from_dir(d)
+    assert result == {"added": [], "updated": [], "conflicts": ["diff"]}
+    assert store.get("diff") == "= старый текст"  # без отметки не угадываем — не трогаем
+    (d / "same.typ").write_text("= s2", encoding="utf-8")
+    assert store.sync_from_dir(d)["updated"] == ["same"]
+
+
+def test_sync_reimports_deleted(store, tmp_path):
+    d = tmp_path / "typ"
+    d.mkdir()
+    (d / "x.typ").write_text("= x", encoding="utf-8")
+    store.sync_from_dir(d)
+    store.delete("x")
+    assert store.sync_from_dir(d)["added"] == ["x"]

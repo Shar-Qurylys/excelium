@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from .filestore.store import FileStore
 from .db import init_db
-from .logging_setup import setup_logging
+from .logging_setup import audit_log, setup_logging
 from .config import APP_DIR, Settings
 from .apilog import ApiLog
 from .directory import DirectoryStore
@@ -60,10 +60,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # с правками администратора, чтобы они не потерялись
         if app.state.typst_store.rename("list_soglasovaniya", "contract_card"):
             log.info("шаблон list_soglasovaniya переименован в contract_card")
-        seeded = app.state.typst_store.seed_from_dir(APP_DIR / "templates" / "typst")
-        if seeded:
-            log.info("typst-шаблоны импортированы из файлов",
-                     extra={"data": {"count": seeded}})
+        app.state.typst_dir = APP_DIR / "templates" / "typst"
+        synced = app.state.typst_store.sync_from_dir(app.state.typst_dir)
+        if synced["added"] or synced["updated"]:
+            audit_log("typst_synced", added=synced["added"], updated=synced["updated"])
+        if synced["conflicts"]:
+            log.info("typst-шаблоны правлены в /ui, в файлах другая версия",
+                     extra={"data": {"names": synced["conflicts"]}})
         task = asyncio.create_task(_sweep_loop(app))
         # Справочники из restgw — в фоне: недоступный restgw не должен
         # задерживать старт (таймаут 30 с на каждый набор), а до ответа

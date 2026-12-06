@@ -82,7 +82,8 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             return JSONResponse({"error": "forbidden", "reason": "ip_not_allowed",
                                  "client_ip": ip,
                                  "hint": "добавьте адрес в GW_UI_ALLOWLIST (интерфейс)"
-                                         " или GW_ALLOWLIST (API) в .env и перезапустите юнит"},
+                                         " или GW_ALLOWLIST (API) в .env и перезапустите шлюз"
+                                         " (sudo systemctl reload docv-gateway)"},
                                 status_code=403)
 
         if not open_path:

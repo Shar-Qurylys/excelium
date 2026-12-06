@@ -8,7 +8,39 @@
   </div>
 </div>
 
-<div class="grid-half">
+<div class="card">
+  <div class="card-head"><span class="card-title">Обновление и перезапуск</span>
+    <span class="card-note">Без systemctl: воркеры заменяются по одному, шлюз не прерывается</span></div>
+  <div class="list-row">
+    <span class="name">Код на диске</span>
+    {% if head %}<span class="mono muted">{{ head.hash }} · {{ head.date }} · {{ head.subject }}</span>
+    {% else %}<span class="badge warn">не git-репозиторий</span>{% endif %}
+  </div>
+  <div class="list-row">
+    <span class="name">Работает</span>
+    {% if stale %}<span class="badge warn">{{ running }} — старее кода на диске, нужен перезапуск</span>
+    {% else %}<span class="mono muted">{{ running or "—" }}</span>{% endif %}
+  </div>
+  <div class="card-body">
+    {% if can_restart %}
+    <div class="row wrap">
+      <form method="post" action="/ui/system/update" class="inline">
+        <button class="btn primary" data-busy="Обновляем…">{{ icon('download') }}Обновить из git и перезапустить</button></form>
+      <form method="post" action="/ui/system/restart" class="inline">
+        <button class="btn" data-busy="Перезапускаем…">{{ icon('refresh') }}Перезапустить</button></form>
+    </div>
+    <div class="card-note mt-3">«Обновить» — git pull, pip install при новом requirements.txt,
+      проверка, что новый код импортируется (иначе откат), и замена воркеров.
+      «Перезапустить» — перечитать .env, ops.yaml, banks.yaml и шаблоны из файлов.</div>
+    {% else %}
+    <div class="card-note">Шлюз запущен без <span class="mono">--workers</span>: перезапуск из
+      интерфейса недоступен, только <span class="mono">sudo systemctl restart docv-gateway</span>.</div>
+    {% endif %}
+    {% if update_out %}<pre class="out mt-3">{{ update_out }}</pre>{% endif %}
+  </div>
+</div>
+
+<div class="grid-half mt-4">
   <div class="stack">
     <div class="card">
       <div class="card-head"><span class="card-title">Сроки и лимиты</span>
@@ -29,7 +61,7 @@
 
     <div class="card">
       <div class="card-head"><span class="card-title">Сеть</span>
-        <span class="card-note">Правится в .env, необходим перезапуск на сервере для применения изменений</span></div>
+        <span class="card-note">Правится в .env, затем «Перезапустить» выше</span></div>
       <div class="list-row">
         <span class="name">API — GW_ALLOWLIST</span>
         <span class="mono muted">{{ allowlist|join(', ') }}</span>
@@ -68,7 +100,7 @@
 
     <div class="card">
       <div class="card-head"><span class="card-title">Справочники из Doc-V (restgw)</span>
-        <span class="card-note">Правится в .env, нужен перезапуск</span></div>
+        <span class="card-note">Правится в .env, затем «Перезапустить» выше</span></div>
       <div class="list-row">
         <span class="name">Адрес — GW_RESTGW_URL</span>
         <span class="mono muted">{{ restgw_url or "—" }}</span>

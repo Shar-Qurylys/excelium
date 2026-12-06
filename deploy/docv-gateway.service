@@ -7,8 +7,12 @@ User=radmin
 Group=www-data
 WorkingDirectory=/home/radmin/Documents/docv-gateway
 Environment="PATH=/home/radmin/Documents/docv-gateway/venv/bin:/home/radmin/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-EnvironmentFile=/home/radmin/Documents/docv-gateway/.env
+# Без EnvironmentFile: .env читает сам шлюз при старте каждого воркера.
+# Переменные, выставленные systemd, перекрыли бы .env, и правка .env не
+# доходила бы до воркеров, перезапущенных из /ui.
 ExecStart=/home/radmin/Documents/docv-gateway/venv/bin/uvicorn gateway.main:app --host 192.168.30.19 --port 25353 --workers 2
+# Плавная замена воркеров (то же делает кнопка «Перезапустить» в /ui)
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5
 

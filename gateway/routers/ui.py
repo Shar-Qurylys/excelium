@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from .. import restgw
+from .. import restgw, selfupdate
 from ..auditlog import EVENT_TITLES, query as audit_query
 from ..config import APP_DIR
 from ..logging_setup import audit_log
@@ -537,6 +537,7 @@ def _typst_edit_ctx(request: Request, name: str, **extra):
     from ..renderers.typst_store import HISTORY_KEEP
     store = request.app.state.typst_store
     ctx = dict(name=name, source=store.get(name) or "",
+               file_differs=name in store.file_differs(request.app.state.typst_dir),
                history=store.history(name), history_keep=HISTORY_KEEP,
                typst=typst_available(), assets=store.list_assets(),
                test_data=extra.pop("test_data", TEST_DATA_DEFAULT))
@@ -548,7 +549,8 @@ def _typst_edit_ctx(request: Request, name: str, **extra):
 def typst_list(request: Request, flash: str = ""):
     store = request.app.state.typst_store
     return _page(request, "typst_list.html", "typst",
-                 rows=store.list_templates(), assets=store.list_assets(), flash=flash)
+                 rows=store.list_templates(), assets=store.list_assets(), flash=flash,
+                 file_differs=store.file_differs(request.app.state.typst_dir))
 
 
 @router.post("/ui/typst/create")
@@ -561,7 +563,7 @@ def typst_create(request: Request, name: str = Form(...)):
     except ValueError as exc:
         return _page(request, "typst_list.html", "typst",
                      rows=store.list_templates(), assets=store.list_assets(),
-                     flash=str(exc), flash_err=True)
+                     file_differs=set(), flash=str(exc), flash_err=True)
     return RedirectResponse(f"/ui/typst/{name}", status_code=302)
 
 
@@ -658,6 +660,14 @@ def typst_test(request: Request, name: str, data: str | None = Form(None),
 def typst_restore(request: Request, name: str, history_id: int):
     request.app.state.typst_store.restore(name, history_id)
     audit_log("typst_template_restored", name=name, history_id=history_id)
+    return RedirectResponse(f"/ui/typst/{name}", status_code=302)
+
+
+@router.post("/ui/typst/{name}/from_file")
+def typst_from_file(request: Request, name: str):
+    if not request.app.state.typst_store.take_from_file(request.app.state.typst_dir, name):
+        return RedirectResponse(f"/ui/typst?flash=Файла {name}.typ нет", status_code=302)
+    audit_log("typst_from_file", name=name)
     return RedirectResponse(f"/ui/typst/{name}", status_code=302)
 
 
@@ -921,8 +931,17 @@ def _mask(token: str) -> str:
 
 @router.get("/ui/settings")
 def settings_page(request: Request, flash: str = ""):
+    return _settings_page(request, flash=flash)
+
+
+def _settings_page(request: Request, **extra) -> HTMLResponse:
     s = request.app.state.settings
-    return _page(request, "settings.html", "settings", flash=flash,
+    disk = selfupdate.head_info()
+    stale = bool(selfupdate.RUNNING_HEAD and disk
+                 and not selfupdate.RUNNING_HEAD.startswith(disk["hash"]))
+    return _page(request, "settings.html", "settings",
+                 head=disk, running=selfupdate.RUNNING_HEAD[:7], stale=stale,
+                 can_restart=selfupdate.can_restart(), **extra,
                  values=request.app.state.settings_store.current(),
                  tokens=[("Doc-V", "GW_TOKEN_DOCV", _mask(s.token_docv)),
                          ("Операции", "GW_TOKEN_OPS", _mask(s.token_ops)),
@@ -943,6 +962,37 @@ async def settings_save(request: Request):
         return RedirectResponse(f"/ui/settings?flash={exc}", status_code=302)
     audit_log("settings_saved", values=applied)
     return RedirectResponse("/ui/settings?flash=Настройки применены на лету",
+                            status_code=302)
+
+
+# --- обновление и перезапуск без systemctl ---------------------------------
+
+@router.post("/ui/system/update")
+def system_update(request: Request):
+    try:
+        result = selfupdate.update(request.app.state.settings.var_dir)
+    except selfupdate.UpdateError as exc:
+        return _settings_page(request, flash=str(exc), flash_err=True, update_out=exc.out)
+    if result["old"] == result["new"]:
+        flash = f"Обновлений нет, код на коммите {result['new']}"
+    elif result["restarted"]:
+        flash = (f"Обновлено {result['old']} → {result['new']}, файлов: "
+                 f"{len(result['changed'])}. Воркеры заменяются — обновите страницу"
+                 " через пару секунд")
+    else:
+        flash = (f"Код обновлён до {result['new']}, но шлюз запущен без --workers —"
+                 " перезапустите юнит")
+    return _settings_page(request, flash=flash, update_out=result["out"])
+
+
+@router.post("/ui/system/restart")
+def system_restart(request: Request):
+    try:
+        selfupdate.restart("кнопка в /ui")
+    except selfupdate.UpdateError as exc:
+        return RedirectResponse(f"/ui/settings?flash={exc}", status_code=302)
+    return RedirectResponse("/ui/settings?flash=Воркеры заменяются: .env, ops.yaml и"
+                            " код перечитаны. Обновите страницу через пару секунд",
                             status_code=302)
 
 

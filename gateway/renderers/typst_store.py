@@ -6,10 +6,13 @@
 `#image("assets/имя.png")`, при рендере они материализуются в папку
 assets/ рядом с шаблоном.
 
-При старте база засевается файлами из templates/typst/ — файл с новым
-именем появляется в базе автоматически, но правки дальше живут в базе,
-файл на диске больше не читается.
+При старте каждого воркера база сверяется с файлами templates/typst/
+(sync_from_dir): новый файл импортируется; изменённый файл заменяет
+шаблон, если тот в /ui не правили; если правили — правка остаётся, а
+шаблон помечается «в файле другая версия» и берётся кнопкой
+(take_from_file). Прежний текст в любом случае уходит в историю.
 """
+import hashlib
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -97,13 +100,66 @@ class TypstStore:
         return True
 
     def seed_from_dir(self, directory: Path) -> int:
-        """Импортирует .typ-файлы, которых ещё нет в базе."""
-        added = 0
+        """Совместимость: число импортированных и обновлённых из файлов."""
+        result = self.sync_from_dir(directory)
+        return len(result["added"]) + len(result["updated"])
+
+    def _seed_sha(self, name: str) -> str | None:
+        with connect(self.db_path) as conn:
+            row = conn.execute("SELECT sha FROM typst_seed WHERE name = ?",
+                               (name,)).fetchone()
+        return row["sha"] if row else None
+
+    def _set_seed(self, name: str, sha: str) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute("INSERT INTO typst_seed (name, sha) VALUES (?,?)"
+                         " ON CONFLICT(name) DO UPDATE SET sha=excluded.sha", (name, sha))
+
+    def sync_from_dir(self, directory: Path) -> dict[str, list[str]]:
+        """Сверяет базу с .typ-файлами. -> {"added", "updated", "conflicts"}."""
+        out: dict[str, list[str]] = {"added": [], "updated": [], "conflicts": []}
         for path in sorted(directory.glob("*.typ")):
-            if NAME_RE.fullmatch(path.stem) and self.get(path.stem) is None:
-                self.save(path.stem, path.read_text(encoding="utf-8"))
-                added += 1
-        return added
+            name = path.stem
+            if not NAME_RE.fullmatch(name):
+                continue
+            text = path.read_text(encoding="utf-8")
+            file_sha = _sha(text)
+            current = self.get(name)
+            seed = self._seed_sha(name)
+            if current is None:
+                self.save(name, text)
+                out["added"].append(name)
+            elif _sha(current) == file_sha:
+                pass  # совпадает — только запомнить
+            elif seed == file_sha:
+                continue  # файл не менялся, в базе правка из /ui
+            elif seed is not None and _sha(current) == seed:
+                self.save(name, text)  # не правили — берём новый файл
+                out["updated"].append(name)
+            else:
+                out["conflicts"].append(name)
+                continue
+            self._set_seed(name, file_sha)
+        return out
+
+    def file_differs(self, directory: Path) -> set[str]:
+        """Шаблоны, у которых в templates/typst/ другая версия, чем в базе."""
+        names = set()
+        for path in directory.glob("*.typ"):
+            current = self.get(path.stem)
+            if current is not None and current != path.read_text(encoding="utf-8"):
+                names.add(path.stem)
+        return names
+
+    def take_from_file(self, directory: Path, name: str) -> bool:
+        """Заменяет шаблон версией из файла; прежний текст — в историю."""
+        path = directory / f"{name}.typ"
+        if not NAME_RE.fullmatch(name) or not path.is_file():
+            return False
+        text = path.read_text(encoding="utf-8")
+        self.save(name, text)
+        self._set_seed(name, _sha(text))
+        return True
 
     # --- картинки --------------------------------------------------------
 
@@ -133,3 +189,7 @@ class TypstStore:
         with connect(self.db_path) as conn:
             return {r["name"]: r["data"] for r in
                     conn.execute("SELECT name, data FROM typst_assets").fetchall()}
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()

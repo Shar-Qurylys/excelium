@@ -26,7 +26,8 @@
       <tbody>
       {% for t in rows %}
       <tr>
-        <td><a class="strong row" href="/ui/typst/{{ t.name }}">{{ icon('file') }}{{ t.name }}</a></td>
+        <td><a class="strong row" href="/ui/typst/{{ t.name }}">{{ icon('file') }}{{ t.name }}</a>
+          {% if t.name in file_differs %}<span class="badge warn" title="Шаблон правили в /ui, а в templates/typst/ другая версия — взять её можно в редакторе">в файле другая версия</span>{% endif %}</td>
         <td class="num mono">{{ t.size }}</td>
         <td class="mono muted">{{ t.updated_at|dt }}</td>
       </tr>

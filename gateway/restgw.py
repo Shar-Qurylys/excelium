@@ -67,7 +67,7 @@ def fetch(settings, name: str) -> dict:
     """Забирает набор из restgw -> {"items": [...], "updated_at": ...}."""
     if not configured(settings):
         raise RestgwError("restgw не настроен: задайте GW_RESTGW_URL и GW_RESTGW_KEY"
-                          " в .env и перезапустите сервис", status=503)
+                          " в .env и нажмите «Перезапустить» в /ui → «Настройки»", status=503)
     url = (settings.restgw_url.strip().rstrip("/") + "/v1/data/"
            + urllib.parse.quote(name, safe=""))
     try:

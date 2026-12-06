@@ -8,6 +8,11 @@
   </div>
   <div class="head-actions">
     {% if link %}<a class="btn primary" href="{{ link }}" target="_blank">{{ icon('external') }}Открыть PDF</a>{% endif %}
+    {% if file_differs %}
+    <form class="inline" method="post" action="/ui/typst/{{ name }}/from_file"
+          onsubmit="return confirm('Заменить шаблон версией из templates/typst/{{ name }}.typ? Текущий текст уйдёт в историю.')">
+      <button class="btn" title="В templates/typst/ другая версия">{{ icon('download') }}Взять из файла</button></form>
+    {% endif %}
     <form class="inline" method="post" action="/ui/typst/{{ name }}/delete"
           onsubmit="return confirm('Удалить шаблон {{ name }}?')">
       <button class="btn danger">{{ icon('trash') }}Удалить</button></form>

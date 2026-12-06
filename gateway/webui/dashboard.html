@@ -87,7 +87,7 @@
         {% endif %}
       </div>
       {% endfor %}
-      <div class="card-body card-note">{% if restgw_ready %}Справочники забираются из restgw при старте шлюза и по сигналу Doc-V после каждой пересборки набора (POST /directory/{имя}/refresh). Если restgw недоступен, остаётся прежний справочник, причина — в журнале.{% else %}restgw не настроен: задайте GW_RESTGW_URL и GW_RESTGW_KEY в .env и перезапустите сервис. Пока справочники принимаются только через POST /directory/{имя}.{% endif %}</div>
+      <div class="card-body card-note">{% if restgw_ready %}Справочники забираются из restgw при старте шлюза и по сигналу Doc-V после каждой пересборки набора (POST /directory/{имя}/refresh). Если restgw недоступен, остаётся прежний справочник, причина — в журнале.{% else %}restgw не настроен: задайте GW_RESTGW_URL и GW_RESTGW_KEY в .env и нажмите «Перезапустить» в «Настройках». Пока справочники принимаются только через POST /directory/{имя}.{% endif %}</div>
     </div>
   </div>
 </div>

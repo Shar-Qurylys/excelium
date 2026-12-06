@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS typst_template_history (
   saved_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_typst_history ON typst_template_history(name, id);
+-- sha256 текста, последний раз взятого из templates/typst/<имя>.typ:
+-- по нему видно, правили ли шаблон в /ui после засева
+CREATE TABLE IF NOT EXISTS typst_seed (
+  name TEXT PRIMARY KEY,
+  sha TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS typst_assets (
   name TEXT PRIMARY KEY,
   data BLOB NOT NULL,
@@ -115,7 +121,17 @@ _ADDED_COLUMNS = {
 
 
 def init_db(path: Path) -> None:
+    """Схема и миграции. Воркеры стартуют одновременно, а перевод новой
+    базы в WAL и ALTER TABLE на занятой базе дают «database is locked» —
+    поэтому по очереди, под файловой блокировкой."""
+    import fcntl
     path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".initlock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _init_db_locked(path)
+
+
+def _init_db_locked(path: Path) -> None:
     with connect(path) as conn:
         conn.executescript(_SCHEMA)
         for table, columns in _ADDED_COLUMNS.items():
